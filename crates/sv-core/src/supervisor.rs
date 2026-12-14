@@ -188,7 +188,12 @@ impl Supervisor {
         if !c.ext.starts_with('.') || !safe(&c.ext) || c.ext.contains('/') {
             return Err(Error::Other("Extensión no válida".into()));
         }
-        if !c.service.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '@')) || c.service.is_empty() {
+        if !c
+            .service
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '@'))
+            || c.service.is_empty()
+        {
             return Err(Error::Other("Nombre de servicio no válido".into()));
         }
         if c.ctl.trim().is_empty() || c.ctl.contains(['\n', ';', '&', '|', '`', '$']) {
@@ -217,7 +222,9 @@ c=$(command -v supervisorctl); echo "CTL=$c"
         let mut cfg = SupervisorConfig::default();
         let mut d = Detected::default();
         for l in out.stdout.lines() {
-            let Some((k, v)) = l.split_once('=') else { continue };
+            let Some((k, v)) = l.split_once('=') else {
+                continue;
+            };
             let v = v.trim();
             match k {
                 "CONF_DIR" if !v.is_empty() => cfg.conf_dir = v.into(),
@@ -279,9 +286,15 @@ exit 0
         let mem = get("MEM");
         let mut cpu_lines = get("CPU").lines();
         let cpu_now = cpu_lines.next().and_then(parse::parse_cpu_line);
-        let cores = cpu_lines.next().and_then(|v| v.trim().parse().ok()).unwrap_or(1);
+        let cores = cpu_lines
+            .next()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1);
         let mut sys = get("SYS").lines();
-        let clk: f64 = sys.next().and_then(|v| v.trim().parse().ok()).unwrap_or(100.0);
+        let clk: f64 = sys
+            .next()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(100.0);
         let page_kb: u64 = sys
             .next()
             .and_then(|v| v.trim().parse::<u64>().ok())
@@ -291,7 +304,10 @@ exit 0
         let disk_total_kb = disk.get(1).and_then(|v| v.parse().ok()).unwrap_or(0);
         let disk_used_kb = disk.get(2).and_then(|v| v.parse().ok()).unwrap_or(0);
 
-        let stats: Vec<_> = get("PROCS").lines().filter_map(parse::parse_proc_stat).collect();
+        let stats: Vec<_> = get("PROCS")
+            .lines()
+            .filter_map(parse::parse_proc_stat)
+            .collect();
         let table = parse::proc_table(&stats);
         let children = parse::children_map(&stats);
         let raw: Vec<RawStatus> = parse::parse_status(get("STATUS"));
@@ -308,9 +324,9 @@ exit 0
             None => (0.0, None, None),
         };
         let cpu_percent = match (cpu_now, prev_cpu) {
-            (Some((t, i)), Some((pt, pi))) if t > pt => {
-                Some((1.0 - (i.saturating_sub(pi)) as f64 / (t - pt) as f64).clamp(0.0, 1.0) * 100.0)
-            }
+            (Some((t, i)), Some((pt, pi))) if t > pt => Some(
+                (1.0 - (i.saturating_sub(pi)) as f64 / (t - pt) as f64).clamp(0.0, 1.0) * 100.0,
+            ),
             _ => None,
         };
 
@@ -318,10 +334,14 @@ exit 0
         let processes = raw
             .into_iter()
             .map(|r| {
-                let group = r.name.split_once(':').map(|(g, _)| g.to_string()).unwrap_or_else(|| r.name.clone());
-                let agg = r
-                    .pid
-                    .and_then(|pid| parse::aggregate_tree(pid, &children, &table).map(|a| (pid, a)));
+                let group = r
+                    .name
+                    .split_once(':')
+                    .map(|(g, _)| g.to_string())
+                    .unwrap_or_else(|| r.name.clone());
+                let agg = r.pid.and_then(|pid| {
+                    parse::aggregate_tree(pid, &children, &table).map(|a| (pid, a))
+                });
                 let (mut cpu, mut rss, mut thr, mut ch) = (None, None, None, None);
                 if let Some((pid, (ticks, pages, threads, n))) = agg {
                     new_ticks.insert(pid, ticks);
@@ -379,7 +399,12 @@ exit 0
         check_ref(name)?;
         let out = self
             .sess
-            .run(&format!("{} {} {} 2>&1", self.ctl(), action.verb(), sh_quote(name)))
+            .run(&format!(
+                "{} {} {} 2>&1",
+                self.ctl(),
+                action.verb(),
+                sh_quote(name)
+            ))
             .await?;
         // supervisorctl devuelve 0 aunque algunos procesos fallen: hay que leer el texto.
         let text = out.combined();
@@ -472,10 +497,18 @@ exit 0
                     .filter_map(|n| {
                         let section = parse::program_section(&content, &n)?;
                         let options = parse::options(&section);
-                        Some(WorkerConf { name: n, section, options })
+                        Some(WorkerConf {
+                            name: n,
+                            section,
+                            options,
+                        })
                     })
                     .collect();
-                ConfigFile { path, content: content.trim_end().to_string() + "\n", workers }
+                ConfigFile {
+                    path,
+                    content: content.trim_end().to_string() + "\n",
+                    workers,
+                }
             })
             .collect())
     }
@@ -484,7 +517,9 @@ exit 0
     fn safe_path(path: &str) -> Result<()> {
         if path.starts_with('/')
             && !path.contains("..")
-            && !path.contains(['\n', '\'', '"', '`', '$', '\\', ';', '&', '|', '<', '>', '*', '?'])
+            && !path.contains([
+                '\n', '\'', '"', '`', '$', '\\', ';', '&', '|', '<', '>', '*', '?',
+            ])
         {
             Ok(())
         } else {
@@ -498,7 +533,9 @@ exit 0
         if self.list_configs().await?.iter().any(|f| f.path == path) {
             Ok(())
         } else {
-            Err(Error::Other("Ese fichero no forma parte de la configuración de supervisord".into()))
+            Err(Error::Other(
+                "Ese fichero no forma parte de la configuración de supervisord".into(),
+            ))
         }
     }
 
@@ -509,7 +546,11 @@ exit 0
             && !path.contains("..")
             && !path.contains(['\n', '\'', '"', '`', '$', '\\'])
             && !path[c.conf_dir.len() + 1..].contains('/');
-        if ok { Ok(()) } else { Err(Error::Other("Ruta de configuración no permitida".into())) }
+        if ok {
+            Ok(())
+        } else {
+            Err(Error::Other("Ruta de configuración no permitida".into()))
+        }
     }
 
     /// reread + update; si `reread` falla, restaura el estado anterior con `rollback`.
@@ -519,7 +560,9 @@ exit 0
         let rt = re.combined();
         if !re.ok() || rt.contains("ERROR") || rt.contains("error:") {
             let _ = self.sess.run(rollback).await;
-            return Err(Error::Command(format!("supervisord rechazó la configuración:\n{rt}")));
+            return Err(Error::Command(format!(
+                "supervisord rechazó la configuración:\n{rt}"
+            )));
         }
         let up = self.sess.run(&format!("{ctl} update 2>&1")).await?;
         Ok(format!("{rt}\n{}", up.combined()).trim().to_string())
@@ -561,10 +604,14 @@ exit 0
     /// Crea un worker nuevo en `<conf_dir>/<name><ext>`.
     pub async fn create_worker(&self, name: &str, section_body: &str) -> Result<String> {
         if !parse::valid_program_name(name) {
-            return Err(Error::Other("Nombre no válido (usa letras, números, _ - .)".into()));
+            return Err(Error::Other(
+                "Nombre no válido (usa letras, números, _ - .)".into(),
+            ));
         }
         if self.find_worker(name).await?.is_some() {
-            return Err(Error::Other(format!("Ya existe un worker llamado «{name}»")));
+            return Err(Error::Other(format!(
+                "Ya existe un worker llamado «{name}»"
+            )));
         }
         let c = self.config();
         let path = format!("{}/{}{}", c.conf_dir, name, c.ext);
@@ -613,13 +660,18 @@ exit 0
 
     pub async fn rename_worker(&self, old: &str, new: &str) -> Result<String> {
         if !parse::valid_program_name(old) || !parse::valid_program_name(new) {
-            return Err(Error::Other("Nombre no válido (usa letras, números, _ - .)".into()));
+            return Err(Error::Other(
+                "Nombre no válido (usa letras, números, _ - .)".into(),
+            ));
         }
         if old == new {
             return Err(Error::Other("El nombre nuevo es igual al actual".into()));
         }
         let files = self.list_configs().await?;
-        if files.iter().any(|f| f.workers.iter().any(|w| w.name == new)) {
+        if files
+            .iter()
+            .any(|f| f.workers.iter().any(|w| w.name == new))
+        {
             return Err(Error::Other(format!("Ya existe un worker llamado «{new}»")));
         }
         let file = files
@@ -636,7 +688,9 @@ exit 0
             .sess
             .run(&format!("{ctl} status {}:* 2>&1", sh_quote(old)))
             .await?;
-        let was_running = parse::parse_status(&st.stdout).iter().any(|s| s.state == "RUNNING");
+        let was_running = parse::parse_status(&st.stdout)
+            .iter()
+            .any(|s| s.state == "RUNNING");
         let _ = self
             .sess
             .run(&format!("{ctl} stop {}:* 2>&1", sh_quote(old)))
@@ -645,8 +699,8 @@ exit 0
         // Si el fichero se llama igual que el worker, se renombra también.
         let c = self.config();
         let old_path = file.path.clone();
-        let stem_match = old_path == format!("{}/{}{}", c.conf_dir, old, c.ext)
-            && file.workers.len() == 1;
+        let stem_match =
+            old_path == format!("{}/{}{}", c.conf_dir, old, c.ext) && file.workers.len() == 1;
         let new_path = if stem_match {
             format!("{}/{}{}", c.conf_dir, new, c.ext)
         } else {
@@ -699,7 +753,9 @@ exit 0
             ))
             .await?;
         if out.ok() {
-            Ok(format!("Servicio «{s}» reiniciado. {}", out.combined()).trim().to_string())
+            Ok(format!("Servicio «{s}» reiniciado. {}", out.combined())
+                .trim()
+                .to_string())
         } else {
             Err(Error::Command(out.combined()))
         }

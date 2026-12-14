@@ -23,8 +23,13 @@ pub enum AuthMethod {
     /// ssh-agent (o Pageant / agente de OpenSSH en Windows) y, si no basta,
     /// las `IdentityFile` de `~/.ssh/config` y las claves por defecto sin passphrase.
     Agent,
-    Password { password: String },
-    KeyFile { path: String, passphrase: Option<String> },
+    Password {
+        password: String,
+    },
+    KeyFile {
+        path: String,
+        passphrase: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -165,7 +170,9 @@ struct Resolved {
 }
 
 fn resolve(p: &ConnectParams) -> Resolved {
-    let cfg = ssh2_config::SshConfig::parse_default_file(ssh2_config::ParseRule::ALLOW_UNKNOWN_FIELDS).ok();
+    let cfg =
+        ssh2_config::SshConfig::parse_default_file(ssh2_config::ParseRule::ALLOW_UNKNOWN_FIELDS)
+            .ok();
     let q = cfg.as_ref().map(|c| c.query(&p.host));
     let hostname = q
         .as_ref()
@@ -180,7 +187,11 @@ fn resolve(p: &ConnectParams) -> Resolved {
         .clone()
         .filter(|u| !u.is_empty())
         .or_else(|| q.as_ref().and_then(|q| q.user.clone()))
-        .or_else(|| std::env::var("USER").ok().or_else(|| std::env::var("USERNAME").ok()))
+        .or_else(|| {
+            std::env::var("USER")
+                .ok()
+                .or_else(|| std::env::var("USERNAME").ok())
+        })
         .unwrap_or_else(|| "root".into());
     let mut identity_files: Vec<PathBuf> = q
         .as_ref()
@@ -235,10 +246,10 @@ fn expand_tilde(p: &str) -> PathBuf {
     if p == "~" {
         return dirs::home_dir().unwrap_or_else(|| PathBuf::from(p));
     }
-    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
-        if let Some(h) = dirs::home_dir() {
-            return h.join(rest);
-        }
+    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\"))
+        && let Some(h) = dirs::home_dir()
+    {
+        return h.join(rest);
     }
     PathBuf::from(p)
 }
@@ -262,9 +273,12 @@ impl Session {
             accept_new: p.accept_new_host,
         };
         let addr = (r.hostname.as_str(), r.port);
-        let mut handle = tokio::time::timeout(Duration::from_secs(15), client::connect(config, addr, handler))
-            .await
-            .map_err(|_| Error::Timeout)??;
+        let mut handle = tokio::time::timeout(
+            Duration::from_secs(15),
+            client::connect(config, addr, handler),
+        )
+        .await
+        .map_err(|_| Error::Timeout)??;
 
         let ok = match &p.auth {
             AuthMethod::Password { password } => handle
@@ -272,7 +286,10 @@ impl Session {
                 .await?
                 .success(),
             AuthMethod::KeyFile { path, passphrase } => {
-                let key = load_secret_key(expand_tilde(path), passphrase.as_deref().filter(|p| !p.is_empty()))?;
+                let key = load_secret_key(
+                    expand_tilde(path),
+                    passphrase.as_deref().filter(|p| !p.is_empty()),
+                )?;
                 auth_with_key(&mut handle, &r.user, key).await?
             }
             AuthMethod::Agent => {
@@ -283,11 +300,11 @@ impl Session {
                             continue;
                         }
                         // Claves cifradas se omiten (sin passphrase no se pueden usar).
-                        if let Ok(key) = load_secret_key(f, None) {
-                            if auth_with_key(&mut handle, &r.user, key).await? {
-                                ok = true;
-                                break;
-                            }
+                        if let Ok(key) = load_secret_key(f, None)
+                            && auth_with_key(&mut handle, &r.user, key).await?
+                        {
+                            ok = true;
+                            break;
                         }
                     }
                 }
@@ -382,16 +399,17 @@ impl Session {
 
     /// Ejecuta un script de shell con los privilegios configurados (sudo).
     pub async fn run(&self, script: &str) -> Result<Output> {
-        let script = format!(
-            "export LC_ALL=C PATH=\"$PATH:/usr/local/bin:/usr/sbin:/sbin\"; {script}"
-        );
+        let script =
+            format!("export LC_ALL=C PATH=\"$PATH:/usr/local/bin:/usr/sbin:/sbin\"; {script}");
         let q = sh_quote(&script);
         let (cmd, stdin) = match self.sudo {
             SudoMode::None => (format!("sh -c {q}"), None),
             SudoMode::NoPassword => (format!("sudo -n sh -c {q}"), None),
             SudoMode::Password => (
                 format!("sudo -S -p '' sh -c {q}"),
-                self.sudo_password.as_ref().map(|p| format!("{}\n", p.as_str()).into_bytes()),
+                self.sudo_password
+                    .as_ref()
+                    .map(|p| format!("{}\n", p.as_str()).into_bytes()),
             ),
         };
         let out = self.exec(&cmd, stdin).await?;
@@ -448,10 +466,10 @@ async fn auth_with_key(
 async fn auth_with_any_agent(handle: &mut Handle<Client>, user: &str) -> bool {
     #[cfg(unix)]
     {
-        if let Ok(a) = russh::keys::agent::client::AgentClient::connect_env().await {
-            if auth_with_agent(handle, user, a).await {
-                return true;
-            }
+        if let Ok(a) = russh::keys::agent::client::AgentClient::connect_env().await
+            && auth_with_agent(handle, user, a).await
+        {
+            return true;
         }
     }
     #[cfg(windows)]
@@ -486,19 +504,27 @@ where
     let Ok(ids) = agent.request_identities().await else {
         return false;
     };
-    let rsa_hash = handle.best_supported_rsa_hash().await.ok().flatten().flatten();
+    let rsa_hash = handle
+        .best_supported_rsa_hash()
+        .await
+        .ok()
+        .flatten()
+        .flatten();
     for id in ids {
         let AgentIdentity::PublicKey { key, .. } = id else {
             continue;
         };
-        let hash = if key.algorithm().is_rsa() { rsa_hash } else { None };
+        let hash = if key.algorithm().is_rsa() {
+            rsa_hash
+        } else {
+            None
+        };
         if let Ok(res) = handle
             .authenticate_publickey_with(user, key, hash, &mut agent)
             .await
+            && res.success()
         {
-            if res.success() {
-                return true;
-            }
+            return true;
         }
     }
     false

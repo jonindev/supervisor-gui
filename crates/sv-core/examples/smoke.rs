@@ -9,7 +9,9 @@ async fn main() {
         host: env("SV_HOST"),
         port: env("SV_PORT").parse().ok(),
         user: Some(env("SV_USER")),
-        auth: AuthMethod::Password { password: env("SV_PASS") },
+        auth: AuthMethod::Password {
+            password: env("SV_PASS"),
+        },
         sudo: SudoMode::Password,
         sudo_password: None,
         accept_new_host: false,
@@ -34,20 +36,62 @@ async fn main() {
     let s = sup.snapshot().await.unwrap();
     println!("4) snapshot: {}", serde_json::to_string_pretty(&s).unwrap());
 
-    println!("5) tail: {:?}", sup.tail("demo", false, 200).await.unwrap().lines().last());
-    println!("6) restart: {}", sup.action("demo", Action::Restart).await.unwrap());
+    println!(
+        "5) tail: {:?}",
+        sup.tail("demo", false, 200).await.unwrap().lines().last()
+    );
+    println!(
+        "6) restart: {}",
+        sup.action("demo", Action::Restart).await.unwrap()
+    );
 
-    let body = "command=/bin/sh -c 'while true; do sleep 5; done'\nautostart=true\nautorestart=true\n";
-    println!("7) create: {}", sup.create_worker("sleeper", body).await.unwrap());
-    println!("8) rename: {}", sup.rename_worker("sleeper", "napper").await.unwrap());
+    let body =
+        "command=/bin/sh -c 'while true; do sleep 5; done'\nautostart=true\nautorestart=true\n";
+    println!(
+        "7) create: {}",
+        sup.create_worker("sleeper", body).await.unwrap()
+    );
+    println!(
+        "8) rename: {}",
+        sup.rename_worker("sleeper", "napper").await.unwrap()
+    );
     let st = sup.snapshot().await.unwrap();
-    println!("   estados: {:?}", st.processes.iter().map(|p| (&p.name, &p.state)).collect::<Vec<_>>());
+    println!(
+        "   estados: {:?}",
+        st.processes
+            .iter()
+            .map(|p| (&p.name, &p.state))
+            .collect::<Vec<_>>()
+    );
     // config inválida → debe hacer rollback
-    let bad = sup.save_config("/etc/supervisor/conf.d/napper.conf", "[program:napper]\ncommand=\n[program:napper]\n", false).await;
-    println!("9) config inválida: {:?}", bad.as_ref().err().map(|e| e.to_string()));
+    let bad = sup
+        .save_config(
+            "/etc/supervisor/conf.d/napper.conf",
+            "[program:napper]\ncommand=\n[program:napper]\n",
+            false,
+        )
+        .await;
+    println!(
+        "9) config inválida: {:?}",
+        bad.as_ref().err().map(|e| e.to_string())
+    );
     println!("10) delete: {}", sup.delete_worker("napper").await.unwrap());
     let st = sup.snapshot().await.unwrap();
-    println!("   estados: {:?}", st.processes.iter().map(|p| (&p.name, &p.state)).collect::<Vec<_>>());
-    println!("11) maintail: {}", sup.main_log(300).await.unwrap().lines().last().unwrap_or(""));
+    println!(
+        "   estados: {:?}",
+        st.processes
+            .iter()
+            .map(|p| (&p.name, &p.state))
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "11) maintail: {}",
+        sup.main_log(300)
+            .await
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap_or("")
+    );
     sup.session().disconnect().await;
 }

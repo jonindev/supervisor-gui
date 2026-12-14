@@ -73,12 +73,21 @@ async fn snapshot(state: State<'_, AppState>) -> Result<Snapshot> {
 }
 
 #[tauri::command]
-async fn process_action(state: State<'_, AppState>, name: String, action: Action) -> Result<String> {
+async fn process_action(
+    state: State<'_, AppState>,
+    name: String,
+    action: Action,
+) -> Result<String> {
     state.get().await?.action(&name, action).await
 }
 
 #[tauri::command]
-async fn tail(state: State<'_, AppState>, name: String, stderr: bool, bytes: u32) -> Result<String> {
+async fn tail(
+    state: State<'_, AppState>,
+    name: String,
+    stderr: bool,
+    bytes: u32,
+) -> Result<String> {
     state.get().await?.tail(&name, stderr, bytes).await
 }
 
@@ -99,7 +108,11 @@ async fn save_config(
     content: String,
     create: bool,
 ) -> Result<String> {
-    state.get().await?.save_config(&path, &content, create).await
+    state
+        .get()
+        .await?
+        .save_config(&path, &content, create)
+        .await
 }
 
 #[tauri::command]
@@ -150,7 +163,10 @@ fn load_profiles(app: AppHandle) -> Result<serde_json::Value> {
 #[tauri::command]
 fn save_profiles(app: AppHandle, profiles: serde_json::Value) -> Result<()> {
     let p = profiles_path(&app)?;
-    std::fs::write(p, serde_json::to_vec_pretty(&profiles).map_err(|e| Error::Other(e.to_string()))?)?;
+    std::fs::write(
+        p,
+        serde_json::to_vec_pretty(&profiles).map_err(|e| Error::Other(e.to_string()))?,
+    )?;
     Ok(())
 }
 

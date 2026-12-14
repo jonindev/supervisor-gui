@@ -139,14 +139,20 @@ pub fn rename_program(text: &str, old: &str, new: &str) -> Option<String> {
     lines[target] = format!("[program:{new}]");
     for s in secs.iter().filter(|s| s.kind == "group") {
         for l in &mut lines[s.start + 1..s.end] {
-            if let Some((k, v)) = l.split_once('=') {
-                if k.trim() == "programs" {
-                    let v2: Vec<String> = v
-                        .split(',')
-                        .map(|p| if p.trim() == old { new.to_string() } else { p.trim().to_string() })
-                        .collect();
-                    *l = format!("{}={}", k.trim_end(), v2.join(","));
-                }
+            if let Some((k, v)) = l.split_once('=')
+                && k.trim() == "programs"
+            {
+                let v2: Vec<String> = v
+                    .split(',')
+                    .map(|p| {
+                        if p.trim() == old {
+                            new.to_string()
+                        } else {
+                            p.trim().to_string()
+                        }
+                    })
+                    .collect();
+                *l = format!("{}={}", k.trim_end(), v2.join(","));
             }
         }
     }
@@ -164,12 +170,10 @@ pub fn options(section: &str) -> Vec<(String, String)> {
             continue;
         }
         let continuation = line.starts_with(' ') || line.starts_with('\t');
-        if continuation {
-            if let Some(last) = out.last_mut() {
-                last.1.push(' ');
-                last.1.push_str(t);
-                continue;
-            }
+        if continuation && let Some(last) = out.last_mut() {
+            last.1.push(' ');
+            last.1.push_str(t);
+            continue;
         }
         if let Some((k, v)) = t.split_once('=').or_else(|| t.split_once(':')) {
             out.push((k.trim().to_string(), v.trim().to_string()));
@@ -184,7 +188,6 @@ pub fn valid_program_name(n: &str) -> bool {
         && n.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
-
 
 /// Validación previa a escribir un .conf (supervisord acepta algunos errores en `reread`).
 pub fn validate_programs(text: &str, other_files_programs: &[String]) -> Result<(), String> {
@@ -201,7 +204,9 @@ pub fn validate_programs(text: &str, other_files_programs: &[String]) -> Result<
             return Err(format!("Sección [program:{n}] duplicada"));
         }
         if other_files_programs.contains(n) {
-            return Err(format!("Ya existe otro fichero que define el programa «{n}»"));
+            return Err(format!(
+                "Ya existe otro fichero que define el programa «{n}»"
+            ));
         }
         let sec = program_section(text, n).unwrap_or_default();
         let has_cmd = options(&sec)
@@ -385,16 +390,43 @@ programs=a,b
     fn proc_stat_with_weird_comm() {
         let l = "42 (my (weird) proc) S 1 42 42 0 -1 4194560 100 0 0 0 150 50 0 0 20 0 3 0 1000 1000000 777 18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0";
         let s = parse_proc_stat(l).unwrap();
-        assert_eq!((s.pid, s.ppid, s.ticks, s.threads, s.rss_pages), (42, 1, 200, 3, 777));
+        assert_eq!(
+            (s.pid, s.ppid, s.ticks, s.threads, s.rss_pages),
+            (42, 1, 200, 3, 777)
+        );
     }
 
     #[test]
     fn tree_aggregate() {
         let st = vec![
-            ProcStat { pid: 1, ppid: 0, ticks: 10, threads: 1, rss_pages: 5 },
-            ProcStat { pid: 2, ppid: 1, ticks: 20, threads: 2, rss_pages: 6 },
-            ProcStat { pid: 3, ppid: 2, ticks: 30, threads: 3, rss_pages: 7 },
-            ProcStat { pid: 9, ppid: 0, ticks: 99, threads: 1, rss_pages: 1 },
+            ProcStat {
+                pid: 1,
+                ppid: 0,
+                ticks: 10,
+                threads: 1,
+                rss_pages: 5,
+            },
+            ProcStat {
+                pid: 2,
+                ppid: 1,
+                ticks: 20,
+                threads: 2,
+                rss_pages: 6,
+            },
+            ProcStat {
+                pid: 3,
+                ppid: 2,
+                ticks: 30,
+                threads: 3,
+                rss_pages: 7,
+            },
+            ProcStat {
+                pid: 9,
+                ppid: 0,
+                ticks: 99,
+                threads: 1,
+                rss_pages: 1,
+            },
         ];
         let t = proc_table(&st);
         let c = children_map(&st);
@@ -406,7 +438,9 @@ programs=a,b
     fn validation() {
         assert!(validate_programs(CONF, &[]).is_ok());
         assert!(validate_programs("[program:x]\ncommand=\n", &[]).is_err());
-        assert!(validate_programs("[program:x]\ncommand=a\n[program:x]\ncommand=b\n", &[]).is_err());
+        assert!(
+            validate_programs("[program:x]\ncommand=a\n[program:x]\ncommand=b\n", &[]).is_err()
+        );
         assert!(validate_programs("[program:x]\ncommand=a\n", &["x".into()]).is_err());
         assert!(validate_programs("[supervisord]\nnodaemon=true\n", &[]).is_err());
     }
